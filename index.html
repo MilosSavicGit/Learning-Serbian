@@ -440,7 +440,9 @@
       const sum = Object.fromEntries((ps || []).map(p => [p.learner_id, p.summary || {}]));
       const logs = {};
       for (const a of acts || []) (logs[a.learner_id] = logs[a.learner_id] || []).unshift({t: a.at, e: a.event});
-      rows = (ls || []).map(l => ({id: l.id, name: l.name, course: l.course, lang: l.lang || 'en', dialect: l.dialect, script: l.script, registeredAt: l.created_at, lastSeen: l.last_seen, visits: l.visits, paused: l.paused,
+      const guests = new Set((acts || []).filter(a => a.event === 'Registered as guest').map(a => a.learner_id));
+      for (const a of acts || []) if (a.event === 'Added email') guests.delete(a.learner_id);
+      rows = (ls || []).map(l => ({id: l.id, name: l.name + (guests.has(l.id) ? ' · guest' : ''), course: l.course, lang: l.lang || 'en', dialect: l.dialect, script: l.script, registeredAt: l.created_at, lastSeen: l.last_seen, visits: l.visits, paused: l.paused,
         progress: sum[l.id]?.progress || {}, mistakeSummary: sum[l.id]?.mistakeSummary, log: logs[l.id] || []}));
       const snap = list => ({docs: list.map(r => ({id: r.id, data: () => r}))});
       listeners.learners.forEach(f => f(snap(rows)));
@@ -526,7 +528,17 @@
     show('code');
   });
   $('[data-code-back]').addEventListener('click', showSignIn);
-  $('[data-guest]').addEventListener('click', () => { try { localStorage.setItem('pomalo-guest', '1'); } catch {} location.reload(); });
+  $('[data-guest]').addEventListener('click', async e => {
+    const btn = e.currentTarget; btn.disabled = true;
+    // A guest account without email: progress is saved online and the owner sees the learner (marked as guest).
+    // If anonymous sign-ins are switched off in Supabase, fall back to learning on this device only.
+    try {
+      const {data, error} = sb && sb.auth.signInAnonymously ? await sb.auth.signInAnonymously() : {error: true};
+      if (!error && data && data.user) { account = data.user; await afterSignIn(); return; }
+    } catch {}
+    try { localStorage.setItem('pomalo-guest', '1'); } catch {}
+    location.reload();
+  });
   $('[data-code]').addEventListener('submit', async e => {
     e.preventDefault();
     const token = $('#si-code').value.replace(/\s/g, ''), err = $('[data-code-error]');
@@ -551,6 +563,8 @@
     const {data: ls, error} = await sb.from('learners').select('*').eq('parent_id', account.id).order('created_at');
     if (error) { status('Pomalo can’t load your learners right now. Check your connection, then reload the page.'); return; }
     learnersCache = ls || [];
+    window.pomaloAnon = Boolean(account && account.is_anonymous);
+    if (!learnersCache.length && window.pomaloAnon) { whoChoice = 'me'; show('register'); $('#reg-name').focus(); return; }
     if (!learnersCache.length) { show('who'); return; }
     let last = null; try { last = localStorage.getItem(LOCAL_ACTIVE); } catch {}
     // "Switch learner" (#pick) always shows the picker, also when there is only one learner, so more can be added
@@ -682,7 +696,18 @@
       sw.addEventListener('click', () => { location.hash = 'pick'; location.reload(); });
       const so = document.createElement('button'); so.type = 'button'; so.textContent = 'Sign out';
       so.addEventListener('click', () => sb_signout && sb_signout());
-      you.append(' ', sw, ' ', so);
+      if (!window.pomaloAnon) { you.append(' ', sw, ' ', so); return; }
+      const save = document.createElement('button'); save.type = 'button'; save.textContent = 'Save with email · Sačuvaj emailom';
+      save.addEventListener('click', async () => {
+        const email = (prompt('Your email (parent or adult learner). We send a link; open it to keep this progress on every device.\nTvoj email (roditelja ili odraslog učenika). Poslaćemo link; otvori ga da sačuvaš napredak.') || '').trim();
+        if (!email) return;
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { alert('Enter a valid email address. · Upiši ispravnu email adresu.'); return; }
+        const {error} = await sb.auth.updateUser({email}, {emailRedirectTo: location.origin + location.pathname});
+        if (error) { alert(/already|registered|exists/i.test(error.message) ? 'This email already has a Pomalo account. Use another email. · Ovaj email već ima Pomalo nalog. Upiši drugi email.' : 'The email could not be sent: ' + error.message); return; }
+        try { await sb.from('activity').insert({learner_id: uid, parent_id: account.id, event: 'Added email'}); } catch {}
+        alert('Check your email and tap the link. Your progress stays as it is. · Proveri email i dodirni link. Napredak ostaje sačuvan.');
+      });
+      you.append(' ', sw, ' ', save);
     }, 0);
     else if (window.pomaloStandalone) setTimeout(() => {
       newLearnerButton(you);
@@ -714,7 +739,7 @@
     if (window.pomaloSupabase) {
       const {data: row, error} = await sb.from('learners').insert({name, course, dialect, script, parent_id: account.id, ...(lang !== 'en' ? {lang} : {})}).select().single();
       if (error) { err.textContent = (/lang/.test(error.message) ? 'Italian is not switched on in the database yet. · Italijanski još nije uključen u bazi. ' : 'Could not add the learner: ') + error.message; err.hidden = false; btn.disabled = false; return; }
-      await sb.from('activity').insert({learner_id: row.id, parent_id: account.id, event: 'Registered'});
+      await sb.from('activity').insert({learner_id: row.id, parent_id: account.id, event: window.pomaloAnon ? 'Registered as guest' : 'Registered'});
       learnersCache.push(row);
       window.pomaloAdminRefresh && window.pomaloAdminRefresh();
       btn.disabled = false; form.reset();
