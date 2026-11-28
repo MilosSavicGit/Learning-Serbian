@@ -22,6 +22,8 @@
   #pomalo-gate h2{font:500 26px Georgia,serif;margin:0 0 6px}
   #pomalo-gate p{margin:0 0 12px}
   #pomalo-gate .muted{color:var(--g-muted);font-size:13px}
+  #pomalo-gate .guest-row{margin:4px 0 0}
+  #pomalo-gate .guest-row button{font-weight:700}
   #pomalo-gate form{display:grid;gap:12px;max-width:420px}
   #pomalo-gate label{display:grid;gap:4px;font-weight:600}
   #pomalo-gate input{box-sizing:border-box;width:100%;font:inherit;font-weight:400;min-height:44px;border:1px solid light-dark(#7f8bb8,#5d6aa3);border-radius:8px;background:transparent;color:inherit;padding:8px}
@@ -103,6 +105,7 @@
       <label for="si-email" class="name-field">Email (parent or adult learner) · Email (roditelja ili odraslog učenika)<input id="si-email" type="email" autocomplete="email" required></label>
       <p class="err" data-si-error hidden></p>
       <button class="main" type="submit">Send me a sign-in email · Pošalji mi email</button>
+      <p class="guest-row"><button type="button" data-guest>Try without an account · Probaj bez naloga</button><br><span class="muted">Start learning right away. Progress stays on this device; sign in later to keep it safe on every device. · Počni odmah. Napredak ostaje na ovom uređaju.</span></p>
       <p class="muted">We store your email, the learners’ first names, their choices and their progress, only to run Pomalo. You can ask for everything to be deleted at any time. · Čuvamo email, imena učenika i njihov napredak samo za rad Pomala. <a href="privacy.html" target="_blank" rel="noopener">Privacy · Privatnost</a></p>
     </form>
   </section>
@@ -498,6 +501,9 @@
     }
     let stored = false; try { stored = Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k)); } catch {}
     if (!session && error && stored) { status('Pomalo can’t reach its server right now. Check your connection, then reload the page. · Nema veze sa serverom. Proveri internet pa ponovo učitaj stranicu.'); return true; }
+    // "Try without an account": learn on this device only, nothing is sent anywhere
+    let guest = false; try { guest = localStorage.getItem('pomalo-guest') === '1'; } catch {}
+    if (!session && guest) { window.pomaloSupabase = false; window.pomaloGuest = true; [db, user] = localStore(); return false; }
     if (!session) { showSignIn(); return true; }
     account = session.user;
     await afterSignIn();
@@ -520,6 +526,7 @@
     show('code');
   });
   $('[data-code-back]').addEventListener('click', showSignIn);
+  $('[data-guest]').addEventListener('click', () => { try { localStorage.setItem('pomalo-guest', '1'); } catch {} location.reload(); });
   $('[data-code]').addEventListener('submit', async e => {
     e.preventDefault();
     const token = $('#si-code').value.replace(/\s/g, ''), err = $('[data-code-error]');
@@ -677,7 +684,14 @@
       so.addEventListener('click', () => sb_signout && sb_signout());
       you.append(' ', sw, ' ', so);
     }, 0);
-    else if (window.pomaloStandalone) setTimeout(() => newLearnerButton(you), 0);
+    else if (window.pomaloStandalone) setTimeout(() => {
+      newLearnerButton(you);
+      if (window.pomaloGuest) {
+        const si = document.createElement('button'); si.type = 'button'; si.textContent = 'Sign in · Prijavi se';
+        si.addEventListener('click', () => { try { localStorage.removeItem('pomalo-guest'); } catch {} location.reload(); });
+        you.append(' ', si);
+      }
+    }, 0);
     const settings = {course: me.course === 'en' ? 'en' : 'sr', lang: MORE_LANGS.some(g => g.code === me.lang) ? me.lang : 'en', dialect: me.dialect === 'ij' ? 'ij' : 'ek', script: me.script === 'cy' ? 'cy' : 'la'};
     you.textContent += ' · ' + describe(me);
     const apply = async () => { document.getElementById('pomalo-design').classList.add('fixed-variant'); window.pomaloMergeProgress(me.courses, me.savedAt, me.courseVersion); await window.pomaloSetDialect(settings); window.pomaloMergeMistakes(me.mistakes, me.courseVersion); };
