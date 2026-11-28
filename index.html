@@ -1009,6 +1009,8 @@
   #pomalo-design .buddy{grid-template-columns:96px 1fr}
   #pomalo-design header .sound,#pomalo-design header .sound[aria-pressed]{min-height:36px;padding:4px 12px;font-size:13px;border-radius:999px;background:transparent;color:#fff;border:2px solid rgba(255,255,255,.6);box-shadow:none;margin-left:auto}
   #pomalo-design .side{position:relative}
+  /* room for the round 🔊 and 🎤 buttons, so they never cover the first answer */
+  #pomalo-design .side>strong{min-height:40px;line-height:40px;margin-top:-4px}
   #pomalo-design .hear{position:absolute;top:8px;right:8px;width:48px;height:48px;min-height:0;padding:0;border-radius:50%;font-size:22px;line-height:1;display:grid;place-items:center;background:light-dark(#e3e9fb,#1f2c5e);border:2px solid light-dark(#0c40a8,#7da2ff);box-shadow:none}
   #pomalo-design .hear:active{transform:scale(.92)}
   #pomalo-design .hear.playing{animation:pulse 1s ease-in-out infinite}
